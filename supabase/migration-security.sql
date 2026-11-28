@@ -24,8 +24,10 @@ create table if not exists private.secrets (
 );
 revoke all on private.secrets from anon, authenticated, public;
 
+-- Токен бота НЕ хранится в репозитории. Перед запуском подставь свой
+-- (из @BotFather) вместо ВАШ_ТОКЕН_БОТА, но не коммить его.
 insert into private.secrets(k, v) values
-  ('bot_token', '8774910152:AAE5JrQZSCTVxkMecQcw9hG8z_XuVC0l4JU')
+  ('bot_token', 'ВАШ_ТОКЕН_БОТА')
 on conflict (k) do update set v = excluded.v;
 
 -- ---------- percent-decoding ----------
