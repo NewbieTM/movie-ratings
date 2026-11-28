@@ -1,0 +1,60 @@
+# ============================================================
+#  Supabase keepalive: не даёт бесплатному проекту уйти на паузу.
+#
+#  Supabase паузит Free-проект, если за 7 дней в базу не пришло
+#  запросов. Этот воркфлоу раз в день делает настоящие SELECT-запросы
+#  к таблицам через REST API — это засчитывается как активность.
+#
+#  URL и публичный ключ берутся из js/config.js, отдельно ничего
+#  настраивать не нужно. Ручной запуск: Actions → Supabase keepalive
+#  → Run workflow. Если проект всё же на паузе, запуск упадёт и GitHub
+#  пришлёт письмо.
+# ============================================================
+name: Supabase keepalive
+
+on:
+  schedule:
+    - cron: "23 7 * * *"     # каждый день в 07:23 UTC (10:23 МСК)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write             # нужно для шага «Продлить расписание»
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Запросы к базе
+        run: |
+          set -euo pipefail
+          URL=$(sed -n 's/.*SUPABASE_URL: *"\([^"]*\)".*/\1/p' js/config.js)
+          KEY=$(sed -n 's/.*SUPABASE_ANON_KEY: *"\([^"]*\)".*/\1/p' js/config.js)
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "::error::Не нашёл SUPABASE_URL / SUPABASE_ANON_KEY в js/config.js"
+            exit 1
+          fi
+
+          q() {
+            if ! curl -sS --fail-with-body --retry 3 --retry-delay 20 --retry-all-errors \
+                --max-time 30 -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+                -o resp.txt -w "$1 -> HTTP %{http_code}\n" "$URL/rest/v1/$1"; then
+              head -c 300 resp.txt 2>/dev/null || true; echo
+              echo "::error::Supabase не ответил на $1. Возможно, проект уже на паузе: открой supabase.com/dashboard и нажми Restore project."
+              exit 1
+            fi
+          }
+
+          q "ratings?select=id&limit=1"
+          q "watchlist?select=id&limit=1"
+          echo "База ответила, активность засчитана."
+
+      - name: Продлить расписание
+        # В публичных репозиториях GitHub выключает cron-воркфлоу после
+        # 60 дней без коммитов. Повторное включение сбрасывает этот счётчик.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable supabase-keepalive.yml -R "$GITHUB_REPOSITORY"
